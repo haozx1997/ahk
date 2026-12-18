@@ -3,53 +3,52 @@
 SendMode "Input" ; 推荐使用，速度和可靠性更好
 SetWorkingDir A_ScriptDir ; 确保一致的起始目录
 
-; 右边Alt功能 - 单击切换中英文，双击切换大小写
+; 说明：物理 CapsLock -> LCtrl 已改由 Windows 注册表 Scancode Map 在内核层处理，
+; 彻底避免管理员窗口/钩子超时导致偶发漏出原生大写锁定的问题。
+
+; 右边Alt功能 - 单击切换中英文，双击切换大小写（防长按连发误触版）
 intCount := 0 ; 初始化计数器
 
 RAlt::
 {
     global intCount
-    if (intCount > 0) ; 计时器已启动，记录按键次数
-    {
-        intCount += 1
-        return
-    }
+    KeyWait "RAlt" ; 等待物理按键松开，屏蔽长按自动连发导致的误触双击
+    intCount += 1
 
-    intCount := 1
-    SetTimer func_r_alt, 200 ; 200毫秒内等待更多按键
-    return
+    if (intCount = 1)
+    {
+        SetTimer func_r_alt, -220 ; 一次性定时器，220毫秒内等待第二次点击
+    }
+    else if (intCount >= 2)
+    {
+        SetTimer func_r_alt, 0 ; 已完成双击，取消等待并立即触发
+        func_r_alt()
+    }
 }
 
 func_r_alt()
 {
     global intCount
-    SetTimer , 0 ; 关闭计时器
+    count := intCount
+    intCount := 0 ; 先重置计数器，避免重入
 
-    if (intCount = 1) ; 单击
+    if (count = 1) ; 单击
     {
         layout := GetCurrentKeyboardLayout()
         if (layout = 0x0804) ; 简体中文
-            ;MsgBox "123"
             Send "^ " ; Ctrl+空格 (切换中英文)
         else
-        ;MsgBox "312"
             Send "#{Space}"
     }
-    else if (intCount = 2) ; 双击
+    else if (count >= 2) ; 双击
     {
         if GetKeyState("CapsLock", "T") ; 检查大写锁定是否开启
-        {
             SetCapsLockState false
-        }
         else
-        {
             SetCapsLockState true
-        }
     }
-
-    intCount := 0 ; 重置计数器
-    return
 }
+
 ; 获取当前输入法的语言标识符（Language Identifier）
 GetCurrentKeyboardLayout()
 {
@@ -77,20 +76,16 @@ AppsKey & End:: Send "{Media_Next}" ; 菜单键 + End: 下一首
 #MButton:: Send "{Media_Play_Pause}" ; Win + 中键: 播放/暂停
 
 ; 其他热键
-CapsLock::Ctrl ; 大写锁定键映射为Ctrl
 XButton1:: Send "!+s" ; 侧键1发送Alt+Shift+S
 Launch_App2:: Run "D:\me\Documents\ahk\win+L.bat" ; 启动应用2键运行脚本
 
 ; 使用ScrollLock切换双拼/全拼
 ScrollLock::
 {
-    ; 分开根键和子路径
-    RootKey := "HKEY_CURRENT_USER"
-    SubKey := "SOFTWARE\Microsoft\InputMethod\Settings\CHS"
-    ValueName := "Enable Double Pinyin"
     MainKey := "HKEY_CURRENT_USER\SOFTWARE\Microsoft\InputMethod\Settings\CHS"
+    ValueName := "Enable Double Pinyin"
 
-    currentValue := RegRead(MainKey, ValueName)
+    currentValue := RegRead(MainKey, ValueName, 0)
     if (currentValue == 1) ; 当前是双拼
     {
         RegWrite 0, "REG_DWORD", MainKey, ValueName
@@ -103,7 +98,6 @@ ScrollLock::
     }
 
     SetTimer () => TrayTip(), -2000 ; 2秒后关闭提示
-    return
 }
 
 ; 修复滚轮问题 - 使用热键修饰符语法
@@ -140,16 +134,5 @@ NumLock::
     DllCall("LockWorkStation")
 }
 
-
-; 系统托盘设置
-; A_TrayMenu.Delete()
-; A_TrayMenu.Add("退出脚本", (*) => ExitApp())
-; TraySetIcon("shell32.dll", 132) ; 设置音量图标
-
-; 重新加载热键
-;^!r::Reload
-
-
-
 ; Win + F1 = 播放
-#F1::Send "{Media_Play_Pause}" ; 菜单键 + Insert: 播放/暂停
+#F1::Send "{Media_Play_Pause}" ; 播放/暂停
